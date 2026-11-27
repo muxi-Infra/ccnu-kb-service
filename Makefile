@@ -1,0 +1,44 @@
+COMPOSE := docker compose -f deploy/compose.yml
+
+.PHONY: help up down logs ps build migrate revision verify test psql
+
+help:
+	@echo "up       构建并启动全部服务"
+	@echo "down     停止并移除容器"
+	@echo "logs     跟随日志"
+	@echo "ps       查看容器状态"
+	@echo "migrate  执行数据库迁移"
+	@echo "verify   校验交付包（SHA-256 + 计数）"
+	@echo "test     运行测试"
+	@echo "psql     进入数据库"
+
+up:
+	$(COMPOSE) up -d --build
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f --tail=200
+
+ps:
+	$(COMPOSE) ps
+
+build:
+	$(COMPOSE) build
+
+migrate:
+	$(COMPOSE) exec api alembic upgrade head
+
+revision:
+	$(COMPOSE) exec api alembic revision --autogenerate -m "$(m)"
+
+verify:
+	$(COMPOSE) run --rm worker python -m app.jobs.verify_delivery \
+		--latest /data/ccnu_kb/LATEST.json --report /reports/verify.json
+
+test:
+	$(COMPOSE) run --rm api pytest -q
+
+psql:
+	$(COMPOSE) exec pg psql -U kb -d kb

@@ -1,0 +1,138 @@
+name: ccnu-kb
+
+x-app-env: &app-env
+  APP_MODE: ${APP_MODE:-campus}
+  DATA_ROOT: /data
+  POSTGRES_DSN: postgresql+psycopg://${POSTGRES_USER:-kb}:${POSTGRES_PASSWORD:-kb}@pg:5432/${POSTGRES_DB:-kb}
+  ES_URL: http://es:9200
+  ES_INDEX_PREFIX: ${ES_INDEX_PREFIX:-ccnu}
+  QDRANT_URL: http://qdrant:6333
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-kbadmin}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-kbadmin123456}
+  MINIO_SECURE: "false"
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-stub}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-v3}
+  EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
+  DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  pg:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kb}
+      POSTGRES_DB: ${POSTGRES_DB:-kb}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kb} -d ${POSTGRES_DB:-kb}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  es:
+    build:
+      context: .
+      dockerfile: Dockerfile.es
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.security.http.ssl.enabled: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      TZ: Asia/Shanghai
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports:
+      - "${ES_PORT:-9200}:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    volumes:
+      - qdrantdata:/qdrant/storage
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    # 官方 minio/minio 镜像已下架，改用 Bitnami 维护的 MinIO 2025.5.24 发行版。
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-kbadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-kbadmin123456}
+    volumes:
+      - miniodata:/bitnami/minio/data
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      <<: *app-env
+    volumes:
+      - ${DATA_HOST_PATH:-../../ccnudata/extracted/data}:/data:ro
+    ports:
+      - "${API_PORT:-8000}:8000"
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      pg:
+        condition: service_healthy
+      es:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v1/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      <<: *app-env
+    volumes:
+      - ${DATA_HOST_PATH:-../../ccnudata/extracted/data}:/data:ro
+      - ../reports:/reports
+    command: ["sleep", "infinity"]
+    depends_on:
+      pg:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  esdata:
+  qdrantdata:
+  miniodata:
