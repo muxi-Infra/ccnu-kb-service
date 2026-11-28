@@ -1,6 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
-from app.api.schemas import SearchRequest, SearchResponse
+from app.api.schemas import ErrorResponse, SearchRequest, SearchResponse
 from app.services.search import InvalidCursor, search
 
 router = APIRouter(tags=["search"])
@@ -18,11 +18,41 @@ router = APIRouter(tags=["search"])
         "**默认只查 core 池**，可多选 core / academic / news_archive / publicity。"
     ),
     responses={
-        400: {"description": "参数错误或游标失效"},
-        503: {"description": "检索依赖不可用"},
+        400: {"model": ErrorResponse, "description": "参数错误或游标失效"},
+        503: {"model": ErrorResponse, "description": "检索依赖不可用"},
     },
 )
-def search_endpoint(req: SearchRequest) -> SearchResponse:
+def search_endpoint(
+    req: SearchRequest = Body(
+        ...,
+        openapi_examples={
+            "转专业": {
+                "summary": "硬约束 + 自然语言",
+                "value": {
+                    "q": "跨学院转专业怎么申请",
+                    "keywords": {"all": ["转专业"], "any": ["报名", "申请"]},
+                    "pools": ["core"],
+                    "page_size": 10,
+                },
+            },
+            "拟录取公示": {
+                "summary": "显式查询隔离池",
+                "value": {
+                    "q": "2025年硕士研究生拟录取名单公示",
+                    "pools": ["publicity"],
+                    "page_size": 5,
+                },
+            },
+            "只给关键词": {
+                "summary": "不提供 q，只做布尔筛选",
+                "value": {
+                    "keywords": {"all": ["转专业"], "exclude": ["博士"]},
+                    "page_size": 5,
+                },
+            },
+        },
+    ),
+) -> SearchResponse:
     try:
         return search(req)
     except InvalidCursor as exc:
