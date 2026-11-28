@@ -44,11 +44,27 @@ make logs
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | A | 仓库骨架、compose、PG/ES/Qdrant/MinIO、迁移、健康检查、OpenAPI | ✅ 完成 |
-| B | 导入交付包（PG + core 池 67,622 块） | 待开始 |
+| B | 导入交付包（PG 97,383 文档 + core 池 67,622 块 → ES/Qdrant） | ✅ 完成 |
 | C | 检索接口（ES 全文 + Qdrant 向量融合） | 待开始 |
 | D | 记录读取 + 附件关系 | 待开始 |
 | E | 58 题评测基线（复用官方 eval-score 口径） | 待开始 |
 | F | 全量三池 / kb-map / 排序先验 / 增量 | 待开始 |
+
+## 数据导入
+
+```bash
+make import SCOPE=core     # PG 全量文档 + core 池切块 → ES / Qdrant
+make counts SCOPE=core     # 三方计数一致性检查
+```
+
+幂等：按主键 upsert，重复执行不会产生重复数据；批次记录在 `import_runs`。
+当前基线（`kb-20261126-v2-ocr`）：
+
+```
+postgres documents=97383 attachments=12633 chunks=67622
+elasticsearch chunks=67622
+qdrant points=67622
+```
 
 ## API 文档
 

@@ -9,3 +9,4 @@ data/
 
 # 文档产物不入库（验收记录、生成的 API 文档等）
 docs/
+reports/*.log

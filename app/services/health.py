@@ -1,6 +1,4 @@
-import json
 from functools import lru_cache
-from pathlib import Path
 
 from elasticsearch import Elasticsearch
 from minio import Minio
@@ -8,6 +6,7 @@ from qdrant_client import QdrantClient
 from sqlalchemy import text
 
 from app.db.engine import engine
+from app.services.delivery import resolve_delivery_dir
 from app.settings import get_settings
 
 
@@ -65,21 +64,6 @@ def check_minio() -> dict:
         return {"ok": True, "buckets": [b.name for b in buckets]}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)[:300]}
-
-
-def resolve_delivery_dir() -> Path:
-    """LATEST.json 里的 delivery_dir 可能是别的机器上的绝对路径，这里做兜底。"""
-    s = get_settings()
-    kb_root = Path(s.data_root) / "ccnu_kb"
-    latest = kb_root / "LATEST.json"
-    if not latest.exists():
-        return kb_root
-    payload = json.loads(latest.read_text(encoding="utf-8"))
-    run_id = payload.get("run_id", "")
-    candidate = Path(payload.get("delivery_dir") or "")
-    if candidate.is_absolute() and candidate.exists():
-        return candidate
-    return kb_root / "releases" / run_id / "05_delivery"
 
 
 def check_delivery() -> dict:

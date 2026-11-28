@@ -1,6 +1,7 @@
 COMPOSE := docker compose -f deploy/compose.yml
+SCOPE ?= core
 
-.PHONY: help up down logs ps build migrate revision verify test psql openapi
+.PHONY: help up down logs ps build migrate revision verify test openapi import counts psql
 
 help:
 	@echo "up       构建并启动全部服务"
@@ -11,6 +12,8 @@ help:
 	@echo "verify   校验交付包（SHA-256 + 计数）"
 	@echo "test     运行测试"
 	@echo "openapi  导出 OpenAPI 规范到 openapi.json"
+	@echo "import   导入交付包（SCOPE=core|all）"
+	@echo "counts   检查 PG/ES/Qdrant 计数一致性"
 	@echo "psql     进入数据库"
 
 up:
@@ -44,6 +47,12 @@ test:
 openapi:
 	docker run --rm -v "$(CURDIR)":/out ccnu-kb-api \
 		python -m app.jobs.export_openapi --out /out/openapi.json
+
+import:
+	$(COMPOSE) run --rm worker python -m app.jobs.import_delivery --scope $(SCOPE)
+
+counts:
+	$(COMPOSE) run --rm worker python -m app.jobs.check_counts --scope $(SCOPE)
 
 psql:
 	$(COMPOSE) exec pg psql -U kb -d kb
