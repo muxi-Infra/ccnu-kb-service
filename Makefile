@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f deploy/compose.yml
 
-.PHONY: help up down logs ps build migrate revision verify test psql
+.PHONY: help up down logs ps build migrate revision verify test psql openapi
 
 help:
 	@echo "up       构建并启动全部服务"
@@ -10,6 +10,7 @@ help:
 	@echo "migrate  执行数据库迁移"
 	@echo "verify   校验交付包（SHA-256 + 计数）"
 	@echo "test     运行测试"
+	@echo "openapi  导出 OpenAPI 规范到 openapi.json"
 	@echo "psql     进入数据库"
 
 up:
@@ -39,6 +40,10 @@ verify:
 
 test:
 	$(COMPOSE) run --rm api pytest -q
+
+openapi:
+	docker run --rm -v "$(CURDIR)":/out ccnu-kb-api \
+		python -m app.jobs.export_openapi --out /out/openapi.json
 
 psql:
 	$(COMPOSE) exec pg psql -U kb -d kb

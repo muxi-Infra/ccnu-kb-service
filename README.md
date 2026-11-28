@@ -43,12 +43,23 @@ make logs
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| A | 仓库骨架、compose、PG/ES/Qdrant/MinIO、迁移、健康检查 | 进行中 |
+| A | 仓库骨架、compose、PG/ES/Qdrant/MinIO、迁移、健康检查、OpenAPI | ✅ 完成 |
 | B | 导入交付包（PG + core 池 67,622 块） | 待开始 |
 | C | 检索接口（ES 全文 + Qdrant 向量融合） | 待开始 |
 | D | 记录读取 + 附件关系 | 待开始 |
 | E | 58 题评测基线（复用官方 eval-score 口径） | 待开始 |
 | F | 全量三池 / kb-map / 排序先验 / 增量 | 待开始 |
+
+## API 文档
+
+| 位置 | 用途 |
+|---|---|
+| `GET /docs` | Swagger UI（可在线调试） |
+| `GET /redoc` | ReDoc 阅读版 |
+| `GET /openapi.json` | 运行时规范 |
+| `openapi.json` | 仓库内的静态导出，CI/diff 用；`make openapi` 重新生成 |
+
+> `docs/` 目录（验收记录等文档产物）已被 `.gitignore` 排除，不入库。
 
 ## 配置
 

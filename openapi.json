@@ -1,0 +1,223 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CCNU KB Service",
+    "description": "\n华师 Agentic 知识库的检索与知识整理服务。\n\n**数据来源**：数据组交付包（`documents.jsonl.gz` / `chunks.jsonl.gz` / `kb_catalog/`），\n通过 `LATEST.json` 指向当前验收通过版本。\n\n**两条硬规则**：\n\n1. **可见性由服务端解析**：客户端不能传 `visibility`。\n   `campus` 模式返回 `public + project`，`public` 模式只返回 `public`；\n   个人名单类隔离内容永不进入默认结果。\n2. **默认只查 `core` 池**：`academic` / `news_archive` / `publicity` 需显式指定。\n\n**当前阶段**：阶段 A（底座与健康检查）。检索、记录读取、评测接口将按阶段补充。\n",
+    "contact": {
+      "name": "知识整理组"
+    },
+    "license": {
+      "name": "Internal Use Only"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/v1/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "存活探针",
+        "description": "进程能响应即返回 200，不检查外部依赖。供容器编排的 liveness 使用。",
+        "operationId": "healthz_v1_healthz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "就绪探针",
+        "description": "逐项检查 PostgreSQL、Elasticsearch、Qdrant、MinIO 与交付包目录，全部可用返回 200，任一失败返回 503 并给出具体原因。",
+        "operationId": "readyz_v1_readyz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "至少一个依赖不可用"
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "服务信息",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Root  Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ComponentCheck": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "该依赖当前是否可用"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "失败摘要，仅在 ok=false 时出现"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "Elasticsearch 版本号"
+          },
+          "collections": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collections",
+            "description": "Qdrant collection 数量"
+          },
+          "buckets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buckets",
+            "description": "MinIO 桶列表"
+          },
+          "delivery_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Dir",
+            "description": "解析到的交付包目录"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "ComponentCheck"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "进程存活状态，正常时恒为 ok",
+            "examples": [
+              "ok"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthResponse"
+      },
+      "ReadyzResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "全部依赖可用时为 true；任一失败返回 503"
+          },
+          "app_mode": {
+            "type": "string",
+            "enum": [
+              "campus",
+              "public"
+            ],
+            "title": "App Mode",
+            "description": "campus：校内环境，可检索 project；public：仅公开内容"
+          },
+          "checks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ComponentCheck"
+            },
+            "type": "object",
+            "title": "Checks",
+            "description": "逐依赖检查结果，键为 postgres / elasticsearch / qdrant / minio / delivery"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "app_mode",
+          "checks"
+        ],
+        "title": "ReadyzResponse"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "存活与就绪探针。编排系统用它判断容器是否可接流量。"
+    }
+  ]
+}
