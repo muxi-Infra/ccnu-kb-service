@@ -1,11 +1,25 @@
-from fastapi import FastAPI
+"""应用入口：工厂 + 生命周期 + 请求中间件 + 全局错误处理。"""
 
-from app.api.health import router as health_router
-from app.api.records import router as records_router
-from app.api.search import router as search_router
-from app.settings import get_settings
+from __future__ import annotations
 
-settings = get_settings()
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+
+from app.api.v1.router import api_router
+from app.clients import close_clients
+from app.core.config import get_settings
+from app.core.errors import install_error_handlers
+from app.core.logging import (
+    configure_logging,
+    new_request_id,
+    reset_request_id,
+    set_request_id,
+)
+
+logger = logging.getLogger("app.http")
 
 TAGS_METADATA = [
     {
@@ -35,32 +49,69 @@ DESCRIPTION = """
    个人名单类隔离内容永不进入默认结果。
 2. **默认只查 `core` 池**：`academic` / `news_archive` / `publicity` 需显式指定。
 
-**当前阶段**：阶段 A（底座与健康检查）。检索、记录读取、评测接口将按阶段补充。
+**错误体**：统一为 `{code, message, request_id}`，便于日志排查。
 """
 
-app = FastAPI(
-    title="CCNU KB Service",
-    version="0.1.0",
-    description=DESCRIPTION,
-    openapi_tags=TAGS_METADATA,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
-    contact={"name": "知识整理组"},
-    license_info={"name": "Internal Use Only"},
-)
 
-app.include_router(health_router)
-app.include_router(search_router)
-app.include_router(records_router)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    logger.info("service starting: %s %s", settings.app_name, settings.app_version)
+    yield
+    close_clients()
+    logger.info("service stopped")
 
 
-@app.get("/", summary="服务信息", tags=["health"])
-def root() -> dict:
-    return {
-        "service": settings.app_name,
-        "version": "0.1.0",
-        "app_mode": settings.app_mode,
-        "docs": "/docs",
-        "openapi": "/openapi.json",
-    }
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="CCNU KB Service",
+        version=settings.app_version,
+        description=DESCRIPTION,
+        openapi_tags=TAGS_METADATA,
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+        contact={"name": "知识整理组"},
+        license_info={"name": "Internal Use Only"},
+        lifespan=lifespan,
+    )
+
+    install_error_handlers(app)
+    app.include_router(api_router)
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or new_request_id()
+        token = set_request_id(request_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            duration_ms = (time.perf_counter() - started) * 1000
+            logger.info(
+                "%s %s -> %s (%.1fms)",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration_ms,
+            )
+            return response
+        finally:
+            reset_request_id(token)
+
+    @app.get("/", summary="服务信息", tags=["health"])
+    def root() -> dict:
+        return {
+            "service": settings.app_name,
+            "version": settings.app_version,
+            "app_mode": settings.app_mode,
+            "docs": "/docs",
+            "openapi": "/openapi.json",
+        }
+
+    return app
+
+
+app = create_app()

@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends
 
-from app.api.schemas import ErrorResponse, SearchRequest, SearchResponse
-from app.services.search import InvalidCursor, search
+from app.api.deps import get_visibility
+from app.core.errors import AppError, DependencyUnavailableError
+from app.schemas.common import ErrorResponse
+from app.schemas.search import SearchRequest, SearchResponse
+from app.services.search import search
 
 router = APIRouter(tags=["search"])
 
@@ -52,16 +55,11 @@ def search_endpoint(
             },
         },
     ),
+    visibility: tuple[str, ...] = Depends(get_visibility),
 ) -> SearchResponse:
     try:
-        return search(req)
-    except InvalidCursor as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={"code": "invalid_cursor", "message": "游标失效或查询条件已变化"},
-        ) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=503,
-            detail={"code": "search_unavailable", "message": str(exc)[:200]},
-        ) from exc
+        return search(req, visibility)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise DependencyUnavailableError("检索依赖不可用") from exc

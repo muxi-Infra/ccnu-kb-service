@@ -6,46 +6,23 @@ import base64
 import hashlib
 import json
 import time
-from functools import lru_cache
 
-from elasticsearch import Elasticsearch
-from qdrant_client import QdrantClient
 from qdrant_client.models import FieldCondition, Filter, MatchAny, Range
-from sqlalchemy import select
 
-from app.api.schemas import SearchItem, SearchRequest, SearchResponse
-from app.db.engine import SessionLocal
+from app.clients import get_es, get_qdrant
+from app.core.config import get_settings
+from app.core.errors import InvalidCursorError
+from app.db.base import session_scope
 from app.db.models import Document
+from app.db.repositories import documents as documents_repo
+from app.schemas.search import SearchItem, SearchRequest, SearchResponse
 from app.services.embedding import get_embedder
-from app.settings import get_settings
 
 RRF_K = 60
 ES_CANDIDATES = 100
 VECTOR_CANDIDATES = 100
 MAX_CANDIDATES = 200
 TEXT_FIELDS = ["title_normalized^3", "topic_tags^2.5", "section_heading^1.5", "text"]
-
-
-class InvalidCursor(Exception):
-    """游标过期或查询条件已变化。"""
-
-
-@lru_cache
-def _es() -> Elasticsearch:
-    return Elasticsearch(get_settings().es_url, request_timeout=10, max_retries=1)
-
-
-@lru_cache
-def _qdrant() -> QdrantClient:
-    return QdrantClient(url=get_settings().qdrant_url, timeout=10)
-
-
-def _index() -> str:
-    return f"{get_settings().es_index_prefix}_chunks"
-
-
-def _collection() -> str:
-    return f"{get_settings().es_index_prefix}_chunks"
 
 
 # --------------------------------------------------------------------- 查询构建
@@ -64,9 +41,7 @@ def build_es_query(req: SearchRequest, allowed_visibility: tuple[str, ...]) -> d
             must.append({"multi_match": {"query": term, "fields": TEXT_FIELDS}})
         for phrase in spec.phrases:
             must.append({"match_phrase": {"text": phrase}})
-        should.extend(
-            {"multi_match": {"query": term, "fields": TEXT_FIELDS}} for term in spec.any
-        )
+        should.extend({"multi_match": {"query": term, "fields": TEXT_FIELDS}} for term in spec.any)
         for term in spec.exclude:
             must_not.append({"multi_match": {"query": term, "fields": TEXT_FIELDS}})
 
@@ -87,20 +62,16 @@ def build_es_query(req: SearchRequest, allowed_visibility: tuple[str, ...]) -> d
 
 
 def _vector_filter(req: SearchRequest, allowed_visibility: tuple[str, ...]) -> Filter:
-    must = [
+    must: list = [
         FieldCondition(key="knowledge_pool", match=MatchAny(any=req.pools)),
         FieldCondition(key="visibility", match=MatchAny(any=list(allowed_visibility))),
     ]
     if req.doc_types:
-        must.append(
-            FieldCondition(key="doc_type_refined", match=MatchAny(any=req.doc_types))
-        )
+        must.append(FieldCondition(key="doc_type_refined", match=MatchAny(any=req.doc_types)))
     if req.audiences:
         must.append(FieldCondition(key="audience", match=MatchAny(any=req.audiences)))
     if req.authority_min:
-        must.append(
-            FieldCondition(key="authority_tier", range=Range(lte=req.authority_min))
-        )
+        must.append(FieldCondition(key="authority_tier", range=Range(lte=req.authority_min)))
     return Filter(must=must)
 
 
@@ -115,13 +86,21 @@ def _query_text(req: SearchRequest) -> str:
     return " ".join(parts) or "华中师范大学"
 
 
+def _index() -> str:
+    return f"{get_settings().es_index_prefix}_chunks"
+
+
+def _collection() -> str:
+    return f"{get_settings().es_index_prefix}_chunks"
+
+
 # --------------------------------------------------------------------- 检索
 def _es_search(query: dict) -> list[dict]:
-    response = _es().search(
+    response = get_es().search(
         index=_index(),
         query=query,
         size=ES_CANDIDATES,
-        _source=["chunk_id", "doc_id", "text"],
+        source_includes=["chunk_id", "doc_id", "text"],
     )
     return list(response["hits"]["hits"])
 
@@ -132,7 +111,7 @@ def _vector_search(req: SearchRequest, allowed_visibility: tuple[str, ...]) -> l
         vector = embedder.embed_many([_query_text(req)])[0]
     finally:
         embedder.close()
-    return _qdrant().search(
+    return get_qdrant().search(
         collection_name=_collection(),
         query_vector=vector,
         limit=VECTOR_CANDIDATES,
@@ -163,14 +142,22 @@ def _fuse(es_hits: list[dict], vector_hits: list) -> tuple[list[tuple[str, float
 
 
 def _load_docs(doc_ids: list[str]) -> dict[str, Document]:
-    if not doc_ids:
-        return {}
-    session = SessionLocal()
-    try:
-        rows = session.scalars(select(Document).where(Document.doc_id.in_(doc_ids))).all()
-        return {row.doc_id: row for row in rows}
-    finally:
-        session.close()
+    with session_scope() as session:
+        return documents_repo.get_documents(session, doc_ids)
+
+
+def _keyword_ok(document: Document, spec) -> bool:
+    """显式关键词是硬约束：向量路召回的文档也必须满足。"""
+    if spec is None:
+        return True
+    haystack = f"{document.title_normalized}\n{document.body_clean}".lower()
+    if any(term.lower() not in haystack for term in spec.all):
+        return False
+    if any(phrase.lower() not in haystack for phrase in spec.phrases):
+        return False
+    if spec.any and not any(term.lower() in haystack for term in spec.any):
+        return False
+    return not any(term.lower() in haystack for term in spec.exclude)
 
 
 def _snippet(text: str, terms: list[str], width: int = 120) -> str:
@@ -196,7 +183,7 @@ def query_fingerprint(req: SearchRequest) -> str:
 
 
 def encode_cursor(offset: int, fingerprint: str) -> str:
-    raw = f"{offset}:{fingerprint}".encode("utf-8")
+    raw = f"{offset}:{fingerprint}".encode()
     return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
@@ -205,45 +192,24 @@ def decode_cursor(cursor: str, fingerprint: str) -> int:
         raw = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("utf-8")
         offset_text, stored = raw.split(":", 1)
         offset = int(offset_text)
-    except Exception as exc:  # noqa: BLE001
-        raise InvalidCursor("cursor is not decodable") from exc
+    except Exception as exc:
+        raise InvalidCursorError("游标不可解析") from exc
     if stored != fingerprint:
-        raise InvalidCursor("query changed")
+        raise InvalidCursorError("查询条件已变化，游标失效")
     return offset
 
 
-def _keyword_ok(document: Document, spec) -> bool:
-    """显式关键词是硬约束：向量路召回的文档也必须满足。"""
-    if spec is None:
-        return True
-    haystack = f"{document.title_normalized}\n{document.body_clean}".lower()
-    for term in spec.all:
-        if term.lower() not in haystack:
-            return False
-    for phrase in spec.phrases:
-        if phrase.lower() not in haystack:
-            return False
-    if spec.any and not any(term.lower() in haystack for term in spec.any):
-        return False
-    for term in spec.exclude:
-        if term.lower() in haystack:
-            return False
-    return True
-
-
 # --------------------------------------------------------------------- 入口
-def search(req: SearchRequest) -> SearchResponse:
+def search(req: SearchRequest, allowed_visibility: tuple[str, ...]) -> SearchResponse:
     started = time.time()
-    settings = get_settings()
-    allowed = settings.allowed_visibility
     fingerprint = query_fingerprint(req)
     offset = decode_cursor(req.cursor, fingerprint) if req.cursor else 0
 
-    es_hits = _es_search(build_es_query(req, allowed))
+    es_hits = _es_search(build_es_query(req, allowed_visibility))
 
     vector_used = True
     try:
-        vector_hits = _vector_search(req, allowed)
+        vector_hits = _vector_search(req, allowed_visibility)
     except Exception:  # noqa: BLE001 - 向量路失败时降级为纯 BM25
         vector_hits = []
         vector_used = False
@@ -282,9 +248,7 @@ def search(req: SearchRequest) -> SearchResponse:
                 url=document.url,
                 snippet=_snippet(text, terms),
                 published_date=(
-                    document.published_date.isoformat()
-                    if document.published_date
-                    else None
+                    document.published_date.isoformat() if document.published_date else None
                 ),
                 knowledge_pool=document.knowledge_pool,
                 doc_type_refined=document.doc_type_refined,
@@ -295,9 +259,7 @@ def search(req: SearchRequest) -> SearchResponse:
         )
 
     next_offset = offset + req.page_size
-    next_cursor = (
-        encode_cursor(next_offset, fingerprint) if next_offset < len(filtered) else None
-    )
+    next_cursor = encode_cursor(next_offset, fingerprint) if next_offset < len(filtered) else None
 
     return SearchResponse(
         items=items,

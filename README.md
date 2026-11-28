@@ -16,7 +16,7 @@
    ├──▶ Elasticsearch 8.15 (IK 分词, BM25 稀疏检索)
    └──▶ Qdrant 1.12        (稠密向量, 云 embedding)
    ▼
-[api] FastAPI ── /v1/search  /v1/records/{id}  /v1/kb-map  /v1/readyz
+[api] FastAPI ── /v1/search  /v1/records/{id}  /v1/readyz
 ```
 
 容器：`pg` / `es` / `qdrant` / `minio` / `api` / `worker`，全部编排在 `deploy/compose.yml`。
@@ -31,6 +31,48 @@ curl localhost:8000/v1/readyz # 检查全部依赖
 make verify                   # 校验交付包 SHA-256 与计数
 make logs
 ```
+
+## 项目结构
+
+```
+app/
+├── main.py            # create_app：lifespan / 请求中间件 / 全局错误处理
+├── core/              # config（启动即校验）、errors（AppError）、logging（request_id）
+├── api/
+│   ├── deps.py        # 可见性等依赖
+│   └── v1/            # health / search / records 路由
+├── schemas/           # common / health / search / records
+├── services/          # search / records / embedding / delivery / health
+├── db/                # base（engine/session）、models、repositories/
+├── clients/           # ES / Qdrant / MinIO 单例与释放
+└── jobs/              # import / reembed / counts / verify / openapi / probe
+```
+
+分层规则：路由不写 SQL（走 `db/repositories`），服务层不做 HTTP 细节，客户端只在
+`app/clients` 创建，错误统一抛 `AppError` 子类。
+
+## 质量门禁
+
+```bash
+make lint        # ruff
+make fmt         # ruff format
+make typecheck   # mypy
+make test        # pytest（单元测试，不依赖外部服务）
+make ci          # lint + typecheck + test
+```
+
+CI 与本地同款：`.github/workflows/ci.yml` 在 push / PR 时跑这四步。
+
+## 错误约定
+
+统一体：`{code, message, request_id}`，同时返回 `X-Request-ID` 响应头。
+
+| 状态码 | code | 场景 |
+|---|---|---|
+| 400 | `invalid_cursor` | 游标失效或查询条件变化 |
+| 404 | `record_not_found` | 记录不存在或无权访问 |
+| 422 | `validation_error` | 参数校验失败 |
+| 503 | `dependency_unavailable` | ES / Qdrant / embedding 不可用 |
 
 ## 关键约定
 

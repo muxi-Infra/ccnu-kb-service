@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response
 
-from app.api.schemas import HealthResponse, ReadyzResponse
+from app.schemas.health import HealthResponse, ReadyzResponse
 from app.services.health import check_all
 
 router = APIRouter(tags=["health"])

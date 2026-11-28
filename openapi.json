@@ -2,14 +2,14 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CCNU KB Service",
-    "description": "\n华师 Agentic 知识库的检索与知识整理服务。\n\n**数据来源**：数据组交付包（`documents.jsonl.gz` / `chunks.jsonl.gz` / `kb_catalog/`），\n通过 `LATEST.json` 指向当前验收通过版本。\n\n**两条硬规则**：\n\n1. **可见性由服务端解析**：客户端不能传 `visibility`。\n   `campus` 模式返回 `public + project`，`public` 模式只返回 `public`；\n   个人名单类隔离内容永不进入默认结果。\n2. **默认只查 `core` 池**：`academic` / `news_archive` / `publicity` 需显式指定。\n\n**当前阶段**：阶段 A（底座与健康检查）。检索、记录读取、评测接口将按阶段补充。\n",
+    "description": "\n华师 Agentic 知识库的检索与知识整理服务。\n\n**数据来源**：数据组交付包（`documents.jsonl.gz` / `chunks.jsonl.gz` / `kb_catalog/`），\n通过 `LATEST.json` 指向当前验收通过版本。\n\n**两条硬规则**：\n\n1. **可见性由服务端解析**：客户端不能传 `visibility`。\n   `campus` 模式返回 `public + project`，`public` 模式只返回 `public`；\n   个人名单类隔离内容永不进入默认结果。\n2. **默认只查 `core` 池**：`academic` / `news_archive` / `publicity` 需显式指定。\n\n**错误体**：统一为 `{code, message, request_id}`，便于日志排查。\n",
     "contact": {
       "name": "知识整理组"
     },
     "license": {
       "name": "Internal Use Only"
     },
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/v1/healthz": {
@@ -396,12 +396,12 @@
         ],
         "title": "ComponentCheck"
       },
-      "ErrorDetail": {
+      "ErrorResponse": {
         "properties": {
           "code": {
             "type": "string",
             "title": "Code",
-            "description": "机器可读的错误码",
+            "description": "机器可读错误码",
             "examples": [
               "invalid_cursor"
             ]
@@ -413,24 +413,21 @@
             "examples": [
               "游标失效或查询条件已变化"
             ]
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id",
+            "description": "用于日志排查",
+            "examples": [
+              "9f2c1a4b7e10"
+            ]
           }
         },
         "type": "object",
         "required": [
           "code",
-          "message"
-        ],
-        "title": "ErrorDetail"
-      },
-      "ErrorResponse": {
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/ErrorDetail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "detail"
+          "message",
+          "request_id"
         ],
         "title": "ErrorResponse"
       },
@@ -756,9 +753,9 @@
               "outbound_doc_ids": []
             },
             "source": "经济与工商管理学院",
-            "summary": "经济与工商管理学院面向2024级、2025级本科生开展第四十二届学生会换届选拔……",
-            "title": "华中师范大学经管学院第四十二届学生会换届工作通知（含报名表与细则）",
-            "title_raw": "关于组织开展华中师范大学经济与工商管理学院第四十二届学生会换届工作的通知",
+            "summary": "经管学院面向2024、2025级本科生开展第四十二届学生会换届选拔……",
+            "title": "华中师范大学经管学院第四十二届学生会换届工作通知",
+            "title_raw": "关于组织开展第四十二届学生会换届工作的通知",
             "topic_tags": [
               "学生会换届",
               "组织选举",
@@ -1189,8 +1186,8 @@
                 "knowledge_pool": "core",
                 "published_date": "2023-11-23",
                 "score": 0.0877,
-                "snippet": "…跨学院转专业需网上报名并提交《马克思主义理论类报名意见表》…",
-                "summary": "马克思主义学院面向2022级、2023级全日制本科生开展转专业工作……",
+                "snippet": "…跨学院转专业需网上报名并提交报名意见表…",
+                "summary": "马克思主义学院面向2022级、2023级本科生开展转专业工作……",
                 "title": "马克思主义学院2023年本科生跨学院转专业报名通知",
                 "url": "https://marx.ccnu.edu.cn/info/1025/15915.htm",
                 "visibility": "public"

@@ -4,8 +4,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.db import models  # noqa: F401  确保所有模型注册到 metadata
-from app.db.engine import Base
-from app.settings import get_settings
+from app.db.base import Base
+from app.core.config import get_settings
 
 config = context.config
 if config.config_file_name is not None:

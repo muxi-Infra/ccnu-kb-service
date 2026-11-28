@@ -1,9 +1,9 @@
 import pytest
 from pydantic import ValidationError
 
-from app.api.schemas import KeywordSpec, SearchRequest
+from app.core.errors import InvalidCursorError
+from app.schemas.search import KeywordSpec, SearchRequest
 from app.services.search import (
-    InvalidCursor,
     build_es_query,
     decode_cursor,
     encode_cursor,
@@ -60,10 +60,10 @@ def test_cursor_roundtrip_and_mismatch() -> None:
     assert decode_cursor(cursor, fingerprint) == 20
 
     other = query_fingerprint(SearchRequest(q="奖学金"))
-    with pytest.raises(InvalidCursor):
+    with pytest.raises(InvalidCursorError):
         decode_cursor(cursor, other)
 
-    with pytest.raises(InvalidCursor):
+    with pytest.raises(InvalidCursorError):
         decode_cursor("not-base64", fingerprint)
 
 

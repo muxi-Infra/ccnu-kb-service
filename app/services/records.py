@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
-
-from app.api.schemas import (
+from app.db.base import session_scope
+from app.db.models import Document
+from app.db.repositories import documents as documents_repo
+from app.schemas.records import (
     AttachmentInfo,
     RecordDetail,
     RecordRef,
@@ -12,8 +13,6 @@ from app.api.schemas import (
     SeriesInfo,
     SeriesMember,
 )
-from app.db.engine import SessionLocal
-from app.db.models import DocAttachment, Document
 
 
 def _ref(document: Document) -> RecordRef:
@@ -21,9 +20,7 @@ def _ref(document: Document) -> RecordRef:
         id=document.doc_id,
         title=document.title_normalized or document.title_raw,
         url=document.url,
-        published_date=(
-            document.published_date.isoformat() if document.published_date else None
-        ),
+        published_date=(document.published_date.isoformat() if document.published_date else None),
     )
 
 
@@ -33,19 +30,9 @@ def is_orphan(doc_type: str, parent_doc_id: str | None) -> bool:
 
 
 def _attachments(session, document: Document) -> list[AttachmentInfo]:
-    rows = session.scalars(
-        select(DocAttachment)
-        .where(DocAttachment.parent_doc_id == document.doc_id)
-        .order_by(DocAttachment.name)
-    ).all()
-
+    rows = documents_repo.list_attachments(session, document.doc_id)
     child_ids = [row.attachment_doc_id for row in rows if row.attachment_doc_id]
-    children: dict[str, Document] = {}
-    if child_ids:
-        for child in session.scalars(
-            select(Document).where(Document.doc_id.in_(child_ids))
-        ).all():
-            children[child.doc_id] = child
+    children = documents_repo.get_documents(session, child_ids)
 
     attachments: list[AttachmentInfo] = []
     for row in rows:
@@ -67,18 +54,20 @@ def _attachments(session, document: Document) -> list[AttachmentInfo]:
 def _relations(session, document: Document, allowed_visibility: tuple[str, ...]) -> RecordRelations:
     parent: RecordRef | None = None
     if document.parent_doc_id:
-        parent_doc = session.get(Document, document.parent_doc_id)
+        parent_doc = documents_repo.get_document(session, document.parent_doc_id)
         if parent_doc is not None and parent_doc.visibility in allowed_visibility:
             parent = _ref(parent_doc)
 
     series: SeriesInfo | None = None
     if document.series_id:
-        members = session.scalars(
-            select(Document).where(Document.series_id == document.series_id)
-        ).all()
+        members = documents_repo.list_series(session, document.series_id)
         ordered = sorted(
             members,
-            key=lambda item: (item.published_date is None, item.published_date or "", item.doc_id),
+            key=lambda item: (
+                item.published_date is None,
+                item.published_date or "",
+                item.doc_id,
+            ),
         )
         series = SeriesInfo(
             series_id=document.series_id,
@@ -100,13 +89,10 @@ def _relations(session, document: Document, allowed_visibility: tuple[str, ...])
     outbound_ids = list((document.extra or {}).get("outbound_doc_ids") or [])
     outbound: list[RecordRef] = []
     if outbound_ids:
-        for target in session.scalars(
-            select(Document).where(
-                Document.doc_id.in_(outbound_ids),
-                Document.visibility.in_(allowed_visibility),
-            )
-        ).all():
-            outbound.append(_ref(target))
+        targets = documents_repo.get_documents(session, outbound_ids)
+        outbound = [
+            _ref(target) for target in targets.values() if target.visibility in allowed_visibility
+        ]
 
     return RecordRelations(
         parent=parent,
@@ -120,9 +106,8 @@ def _relations(session, document: Document, allowed_visibility: tuple[str, ...])
 
 def get_record(doc_id: str, allowed_visibility: tuple[str, ...]) -> RecordDetail | None:
     """返回记录详情；不存在或不可见时返回 None（对外统一 404，避免泄露存在性）。"""
-    session = SessionLocal()
-    try:
-        document = session.get(Document, doc_id)
+    with session_scope() as session:
+        document = documents_repo.get_document(session, doc_id)
         if document is None or document.visibility not in allowed_visibility:
             return None
 
@@ -151,5 +136,3 @@ def get_record(doc_id: str, allowed_visibility: tuple[str, ...]) -> RecordDetail
             attachments=_attachments(session, document),
             relations=_relations(session, document, allowed_visibility),
         )
-    finally:
-        session.close()

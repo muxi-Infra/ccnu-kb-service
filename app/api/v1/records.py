@@ -1,8 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends
 
-from app.api.schemas import ErrorResponse, RecordDetail
+from app.api.deps import get_visibility
+from app.core.errors import NotFoundError
+from app.schemas.common import ErrorResponse
+from app.schemas.records import RecordDetail
 from app.services.records import get_record
-from app.settings import get_settings
 
 router = APIRouter(tags=["records"])
 
@@ -19,11 +21,8 @@ router = APIRouter(tags=["records"])
     ),
     responses={404: {"model": ErrorResponse, "description": "记录不存在或无权访问"}},
 )
-def read_record(doc_id: str) -> RecordDetail:
-    record = get_record(doc_id, get_settings().allowed_visibility)
+def read_record(doc_id: str, visibility: tuple[str, ...] = Depends(get_visibility)) -> RecordDetail:
+    record = get_record(doc_id, visibility)
     if record is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "record_not_found", "message": "记录不存在或当前无权访问"},
-        )
+        raise NotFoundError("记录不存在或当前无权访问", code="record_not_found")
     return record

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from app.settings import get_settings
+from app.core.config import get_settings
 
 
 def latest_payload(root: Path | None = None) -> dict | None:

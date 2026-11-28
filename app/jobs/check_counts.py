@@ -13,9 +13,9 @@ from elasticsearch import Elasticsearch
 from qdrant_client import QdrantClient
 from sqlalchemy import func, select
 
-from app.db.engine import SessionLocal
+from app.core.config import get_settings
+from app.db.base import SessionLocal
 from app.db.models import Chunk, DocAttachment, Document, ImportRun
-from app.settings import get_settings
 
 
 def main(argv: list[str] | None = None) -> int:

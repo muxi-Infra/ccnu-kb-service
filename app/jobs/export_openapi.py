@@ -21,9 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     spec = app.openapi()
     target = Path(args.out)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    target.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {target} ({len(spec.get('paths', {}))} paths)")
     return 0
 

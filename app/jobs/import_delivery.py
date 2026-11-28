@@ -16,21 +16,19 @@ import json
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 
 from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.db.engine import SessionLocal
+from app.core.config import get_settings
+from app.db.base import SessionLocal
 from app.db.models import Chunk, DocAttachment, Document, ImportRun
 from app.services.delivery import latest_payload, resolve_delivery_dir
 from app.services.embedding import get_embedder
-from app.settings import get_settings
 
 DOC_BATCH = 500
 CHUNK_BATCH = 512
@@ -95,29 +93,29 @@ def doc_row(raw: dict) -> dict:
         {
             "doc_id": raw["doc_id"],
             "doc_type": raw["doc_type"],
-        "doc_type_refined": raw.get("doc_type_refined") or raw["doc_type"],
-        "title_raw": raw.get("title_raw") or raw.get("title_normalized") or "",
-        "title_normalized": raw.get("title_normalized") or raw.get("title_raw") or "",
-        "summary": raw.get("summary") or "",
-        "body_clean": raw.get("body_clean") or "",
-        "url": raw.get("url") or "",
-        "host": raw.get("host") or "",
-        "source": raw.get("source") or "",
-        "org_group": _none(raw.get("org_group")),
-        "authority_tier": int(raw.get("authority_tier") or 3),
-        "knowledge_pool": raw.get("knowledge_pool") or "news_archive",
-        "visibility": raw.get("visibility") or "public",
-        "published_date": _date(raw.get("published_date")),
-        "audience": raw.get("audience") or [],
-        "topic_tags": raw.get("topic_tags") or [],
-        "key_facts": raw.get("key_facts") or [],
-        "content_hash": raw.get("content_hash") or "",
-        "parent_doc_id": _none(raw.get("parent_doc_id")),
-        "series_id": _none(raw.get("series_id")),
-        "is_latest_in_series": bool(raw.get("is_latest_in_series", True)),
-        "latest_in_series_doc_id": _none(raw.get("latest_in_series_doc_id")),
-        "parse_status": _none(raw.get("parse_status")),
-        "extra": extra,
+            "doc_type_refined": raw.get("doc_type_refined") or raw["doc_type"],
+            "title_raw": raw.get("title_raw") or raw.get("title_normalized") or "",
+            "title_normalized": raw.get("title_normalized") or raw.get("title_raw") or "",
+            "summary": raw.get("summary") or "",
+            "body_clean": raw.get("body_clean") or "",
+            "url": raw.get("url") or "",
+            "host": raw.get("host") or "",
+            "source": raw.get("source") or "",
+            "org_group": _none(raw.get("org_group")),
+            "authority_tier": int(raw.get("authority_tier") or 3),
+            "knowledge_pool": raw.get("knowledge_pool") or "news_archive",
+            "visibility": raw.get("visibility") or "public",
+            "published_date": _date(raw.get("published_date")),
+            "audience": raw.get("audience") or [],
+            "topic_tags": raw.get("topic_tags") or [],
+            "key_facts": raw.get("key_facts") or [],
+            "content_hash": raw.get("content_hash") or "",
+            "parent_doc_id": _none(raw.get("parent_doc_id")),
+            "series_id": _none(raw.get("series_id")),
+            "is_latest_in_series": bool(raw.get("is_latest_in_series", True)),
+            "latest_in_series_doc_id": _none(raw.get("latest_in_series_doc_id")),
+            "parse_status": _none(raw.get("parse_status")),
+            "extra": extra,
         }
     )
 
@@ -200,8 +198,7 @@ def upsert_attachments(session, rows: list[dict]) -> None:
     rows = list(deduped.values())
     stmt = pg_insert(DocAttachment).values(rows)
     update = {
-        col: stmt.excluded[col]
-        for col in ("attachment_doc_id", "name", "status", "has_text")
+        col: stmt.excluded[col] for col in ("attachment_doc_id", "name", "status", "has_text")
     }
     stmt = stmt.on_conflict_do_update(
         index_elements=[DocAttachment.parent_doc_id, DocAttachment.url], set_=update
@@ -301,9 +298,7 @@ def ensure_qdrant_collection(client: QdrantClient) -> None:
         return
     client.create_collection(
         collection_name=name,
-        vectors_config=VectorParams(
-            size=get_settings().embedding_dim, distance=Distance.COSINE
-        ),
+        vectors_config=VectorParams(size=get_settings().embedding_dim, distance=Distance.COSINE),
     )
     log(f"created Qdrant collection {name}")
 
@@ -435,9 +430,7 @@ def run_import(scope: str, limit: int = 0, skip_vectors: bool = False) -> dict:
                 chunk_raw.append(raw)
 
                 if len(chunk_pg) >= CHUNK_BATCH:
-                    _flush_chunks(
-                        session, es, qdrant, embedder, chunk_pg, chunk_raw, skip_vectors
-                    )
+                    _flush_chunks(session, es, qdrant, embedder, chunk_pg, chunk_raw, skip_vectors)
                     counts["chunks"] += len(chunk_pg)
                     chunk_pg, chunk_raw = [], []
                     if counts["chunks"] % 20000 == 0:
@@ -445,9 +438,7 @@ def run_import(scope: str, limit: int = 0, skip_vectors: bool = False) -> dict:
                     if limit and counts["chunks"] >= limit:
                         break
         if chunk_pg:
-            _flush_chunks(
-                session, es, qdrant, embedder, chunk_pg, chunk_raw, skip_vectors
-            )
+            _flush_chunks(session, es, qdrant, embedder, chunk_pg, chunk_raw, skip_vectors)
             counts["chunks"] += len(chunk_pg)
 
         es.indices.refresh(index=es_index_name())
@@ -456,7 +447,7 @@ def run_import(scope: str, limit: int = 0, skip_vectors: bool = False) -> dict:
         run_row.status = "verified"
         run_row.documents_count = counts["documents"]
         run_row.chunks_count = counts["chunks"]
-        run_row.finished_at = datetime.now(timezone.utc)
+        run_row.finished_at = datetime.now(UTC)
         run_row.detail = {
             "delivery": str(delivery),
             "scope": scope,
@@ -465,7 +456,7 @@ def run_import(scope: str, limit: int = 0, skip_vectors: bool = False) -> dict:
             "elapsed_s": round(time.time() - started, 1),
         }
         session.commit()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         session.rollback()
         run_row = session.get(ImportRun, run_key)
         if run_row is not None:
@@ -505,7 +496,7 @@ def _flush_chunks(
             "_id": row["chunk_id"],
             "_source": es_source(row, raw),
         }
-        for row, raw in zip(rows, raws)
+        for row, raw in zip(rows, raws, strict=True)
     ]
     bulk(es.options(request_timeout=120), actions, refresh=False)
 
@@ -517,14 +508,18 @@ def _flush_chunks(
                 vector=vec,
                 payload=qdrant_payload(row, raw),
             )
-            for row, raw, vec in zip(rows, raws, vectors)
+            for row, raw, vec in zip(rows, raws, vectors, strict=True)
         ]
         qdrant.upsert(collection_name=qdrant_collection(), points=points)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="导入交付包")
-    parser.add_argument("--scope", default="core", choices=["core", "academic", "news_archive", "publicity", "all"])
+    parser.add_argument(
+        "--scope",
+        default="core",
+        choices=["core", "academic", "news_archive", "publicity", "all"],
+    )
     parser.add_argument("--limit", type=int, default=0, help="仅导入前 N 篇文档（冒烟用）")
     parser.add_argument("--skip-vectors", action="store_true", help="不写 Qdrant")
     args = parser.parse_args(argv)

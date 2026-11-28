@@ -13,17 +13,16 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable
 
 import httpx
 import numpy as np
 
-from app.settings import get_settings
+from app.core.config import get_settings
 
 DASHSCOPE_URL = (
-    "https://dashscope.aliyuncs.com/api/v1/services/embeddings/"
-    "text-embedding/text-embedding"
+    "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding"
 )
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
@@ -71,10 +70,7 @@ class Embedder:
     def _run_batches(
         self, texts: list[str], fn: Callable[[list[str]], list[list[float]]]
     ) -> list[list[float]]:
-        batches = [
-            texts[i : i + self.batch_size]
-            for i in range(0, len(texts), self.batch_size)
-        ]
+        batches = [texts[i : i + self.batch_size] for i in range(0, len(texts), self.batch_size)]
         if self.concurrency <= 1 or len(batches) == 1:
             results = [fn(batch) for batch in batches]
         else:
@@ -142,7 +138,7 @@ class Embedder:
                 items = sorted(data["data"], key=lambda item: item.get("index", 0))
                 self._add_usage(data)
                 return [item["embedding"] for item in items]
-            except (httpx.HTTPError, KeyError, RuntimeError) as exc:  # noqa: PERF203
+            except (httpx.HTTPError, KeyError, RuntimeError) as exc:
                 last_error = exc
                 if attempt == 5:
                     break
@@ -168,9 +164,7 @@ class Embedder:
         last_error: Exception | None = None
         for attempt in range(6):
             try:
-                response = self._get_client().post(
-                    DASHSCOPE_URL, headers=headers, json=payload
-                )
+                response = self._get_client().post(DASHSCOPE_URL, headers=headers, json=payload)
                 if response.status_code in RETRY_STATUS:
                     raise httpx.HTTPStatusError(
                         f"retryable status {response.status_code}",
@@ -180,12 +174,10 @@ class Embedder:
                 response.raise_for_status()
                 data = response.json()
                 if "output" not in data:
-                    raise RuntimeError(
-                        f"dashscope error: {data.get('code')} {data.get('message')}"
-                    )
+                    raise RuntimeError(f"dashscope error: {data.get('code')} {data.get('message')}")
                 self._add_usage(data)
                 return [item["embedding"] for item in data["output"]["embeddings"]]
-            except (httpx.HTTPError, RuntimeError) as exc:  # noqa: PERF203
+            except (httpx.HTTPError, RuntimeError) as exc:
                 last_error = exc
                 if attempt == 5:
                     break

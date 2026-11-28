@@ -12,8 +12,8 @@ import sys
 from qdrant_client import QdrantClient
 from qdrant_client.models import FieldCondition, Filter, MatchAny
 
+from app.core.config import get_settings
 from app.services.embedding import get_embedder
-from app.settings import get_settings
 
 
 def main(argv: list[str] | None = None) -> int:

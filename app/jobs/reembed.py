@@ -16,11 +16,11 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from sqlalchemy import select
 
-from app.db.engine import SessionLocal
+from app.core.config import get_settings
+from app.db.base import SessionLocal
 from app.db.models import Chunk, Document
 from app.jobs.import_delivery import point_id
 from app.services.embedding import get_embedder
-from app.settings import get_settings
 
 BATCH = 256
 
@@ -115,7 +115,7 @@ def run(scope: str = "core", recreate: bool = False, limit: int = 0) -> dict:
             vectors = embedder.embed_many([row.embed_text for row in rows])
             points = [
                 PointStruct(id=point_id(row.chunk_id), vector=vec, payload=payload_of(row))
-                for row, vec in zip(rows, vectors)
+                for row, vec in zip(rows, vectors, strict=True)
             ]
             qdrant.upsert(collection_name=name, points=points)
             done += len(rows)
@@ -144,7 +144,11 @@ def run(scope: str = "core", recreate: bool = False, limit: int = 0) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="重建 Qdrant 向量")
-    parser.add_argument("--scope", default="core", choices=["core", "academic", "news_archive", "publicity", "all"])
+    parser.add_argument(
+        "--scope",
+        default="core",
+        choices=["core", "academic", "news_archive", "publicity", "all"],
+    )
     parser.add_argument("--recreate", action="store_true", help="先删集合（换模型/维度时必须）")
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args(argv)

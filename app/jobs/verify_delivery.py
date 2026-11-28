@@ -1,7 +1,8 @@
 """交付包校验：SHA-256、文档/切块计数、切块长度上限。
 
 用法（容器内）：
-    python -m app.jobs.verify_delivery --latest /data/ccnu_kb/LATEST.json --report /reports/verify.json
+    python -m app.jobs.verify_delivery \
+        --latest /data/ccnu_kb/LATEST.json --report /reports/verify.json
 """
 
 from __future__ import annotations
