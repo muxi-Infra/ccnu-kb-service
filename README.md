@@ -45,10 +45,33 @@ make logs
 |---|---|---|
 | A | 仓库骨架、compose、PG/ES/Qdrant/MinIO、迁移、健康检查、OpenAPI | ✅ 完成 |
 | B | 导入交付包（PG 97,383 文档 + core 池 67,622 块 → ES/Qdrant） | ✅ 完成 |
-| C | 检索接口（ES 全文 + Qdrant 向量融合） | 待开始 |
+| C | 检索接口（ES BM25 + Qdrant 向量 → RRF 融合） | 🟡 实现完成，待评测 |
 | D | 记录读取 + 附件关系 | 待开始 |
 | E | 58 题评测基线（复用官方 eval-score 口径） | 待开始 |
 | F | 全量三池 / kb-map / 排序先验 / 增量 | 待开始 |
+
+## 检索
+
+```bash
+curl -s -XPOST localhost:8000/v1/search -H 'Content-Type: application/json' -d '{
+  "q": "跨学院转专业怎么申请",
+  "keywords": {"all": ["转专业"], "any": ["报名", "申请"]},
+  "page_size": 10
+}'
+```
+
+- 双路召回：ES（IK 分词，title^3 / tags^2.5 / heading^1.5 / text）+ Qdrant 向量，RRF 融合。
+- 服务端强制 `visibility`（campus = public + project；public = public），`public_isolated` 永不出现。
+- 默认只查 `core` 池；`pools` 可多选。**当前只索引了 core 池 67,622 块**，其他池待阶段 F 全量导入后可用。
+- 显式关键词（`all/any/exclude/phrases`）是硬约束，向量路召回的文档也会被二次校验。
+- 向量路失败自动降级为纯 BM25，响应里 `vector_used=false`。
+
+重建向量（换模型/维度时加 `RECREATE=1`）：
+
+```bash
+make reembed SCOPE=core
+make probe Q="跨学院转专业怎么申请"
+```
 
 ## 数据导入
 

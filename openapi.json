@@ -59,6 +59,54 @@
         }
       }
     },
+    "/v1/search": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "混合检索（BM25 + 向量）",
+        "description": "BM25（ES + IK）与稠密向量（Qdrant）双路召回后做 RRF 融合。\n\n**可见性由服务端决定**：客户端不能传 visibility；campus 模式返回 public + project，public 模式只返回 public，个人名单类隔离内容永不进入结果。\n\n**默认只查 core 池**，可多选 core / academic / news_archive / publicity。",
+        "operationId": "search_endpoint_v1_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误或游标失效"
+          },
+          "503": {
+            "description": "检索依赖不可用"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "tags": [
@@ -162,6 +210,19 @@
         ],
         "title": "ComponentCheck"
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -178,6 +239,44 @@
           "status"
         ],
         "title": "HealthResponse"
+      },
+      "KeywordSpec": {
+        "properties": {
+          "all": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "All",
+            "description": "要求全部命中"
+          },
+          "any": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Any",
+            "description": "至少命中一项"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Exclude",
+            "description": "命中任一项即排除"
+          },
+          "phrases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Phrases",
+            "description": "要求短语连续出现"
+          }
+        },
+        "type": "object",
+        "title": "KeywordSpec"
       },
       "ReadyzResponse": {
         "properties": {
@@ -211,6 +310,254 @@
           "checks"
         ],
         "title": "ReadyzResponse"
+      },
+      "SearchItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "记录 ID（doc_id）"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet",
+            "description": "命中片段，便于判断相关性"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "knowledge_pool": {
+            "type": "string",
+            "title": "Knowledge Pool"
+          },
+          "doc_type_refined": {
+            "type": "string",
+            "title": "Doc Type Refined"
+          },
+          "authority_tier": {
+            "type": "integer",
+            "title": "Authority Tier"
+          },
+          "visibility": {
+            "type": "string",
+            "title": "Visibility"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "url",
+          "knowledge_pool",
+          "doc_type_refined",
+          "authority_tier",
+          "visibility",
+          "score"
+        ],
+        "title": "SearchItem"
+      },
+      "SearchRequest": {
+        "properties": {
+          "q": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q",
+            "description": "自然语言问题，用于排序；也可只用关键词"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeywordSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "显式筛选条件"
+          },
+          "pools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pools",
+            "description": "知识池，默认 core；可多选 core/academic/news_archive/publicity"
+          },
+          "doc_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doc Types",
+            "description": "精细文档类型过滤"
+          },
+          "audiences": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Audiences",
+            "description": "受众过滤"
+          },
+          "authority_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authority Min",
+            "description": "权威级别下限：1 最高，传 1 表示只要校级"
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "default": 10
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor",
+            "description": "上一页返回的 next_cursor"
+          }
+        },
+        "type": "object",
+        "title": "SearchRequest"
+      },
+      "SearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "传回 cursor 取下一页；null 表示已读完"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "候选被上限截断，建议缩小范围",
+            "default": false
+          },
+          "vector_used": {
+            "type": "boolean",
+            "title": "Vector Used",
+            "description": "向量路是否参与本次召回",
+            "default": true
+          },
+          "took_ms": {
+            "type": "integer",
+            "title": "Took Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "took_ms"
+        ],
+        "title": "SearchResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     }
   },
@@ -218,6 +565,10 @@
     {
       "name": "health",
       "description": "存活与就绪探针。编排系统用它判断容器是否可接流量。"
+    },
+    {
+      "name": "search",
+      "description": "混合检索：BM25（ES + IK）与稠密向量（Qdrant）双路召回后融合。"
     }
   ]
 }

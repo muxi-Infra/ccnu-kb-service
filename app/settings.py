@@ -27,9 +27,13 @@ class Settings(BaseSettings):
     minio_secret_key: str = "kbadmin123456"
     minio_secure: bool = False
 
-    embedding_provider: str = "stub"  # stub | dashscope
+    embedding_provider: str = "stub"  # stub | openai | dashscope
     embedding_model: str = "text-embedding-v3"
     embedding_dim: int = 1024
+    embedding_base_url: str = ""  # 千问平台接口地址，如 https://xxx/v1
+    embedding_api_key: str = ""   # 平台 API Key
+    embedding_batch_size: int = 10
+    embedding_concurrency: int = 4
     dashscope_api_key: str = ""
 
     @property

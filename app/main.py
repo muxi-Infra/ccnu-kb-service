@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.api.search import router as search_router
 from app.settings import get_settings
 
 settings = get_settings()
@@ -9,6 +10,10 @@ TAGS_METADATA = [
     {
         "name": "health",
         "description": "存活与就绪探针。编排系统用它判断容器是否可接流量。",
+    },
+    {
+        "name": "search",
+        "description": "混合检索：BM25（ES + IK）与稠密向量（Qdrant）双路召回后融合。",
     },
 ]
 
@@ -41,6 +46,7 @@ app = FastAPI(
 )
 
 app.include_router(health_router)
+app.include_router(search_router)
 
 
 @app.get("/", summary="服务信息", tags=["health"])

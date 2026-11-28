@@ -10,17 +10,19 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# 先装依赖（仅当 pyproject.toml 变化时才重新下载），再装业务代码
 COPY pyproject.toml README.md ./
+RUN python -c "import tomllib; d=tomllib.load(open('pyproject.toml','rb')); spec=list(d['project']['dependencies'])+list(d['project']['optional-dependencies'].get('dev',[])); open('/tmp/requirements.txt','w').write('\n'.join(spec))" \
+    && pip install --no-cache-dir -r /tmp/requirements.txt "setuptools>=70"
+
 COPY app ./app
-RUN pip install --no-cache-dir ".[dev]" \
-    && useradd -m appuser \
-    && chown -R appuser /app
+RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY tests ./tests
 
-RUN chown -R appuser:appuser /app
+RUN useradd -m appuser && chown -R appuser:appuser /app
 
 USER appuser
 

@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/compose.yml
 SCOPE ?= core
 
-.PHONY: help up down logs ps build migrate revision verify test openapi import counts psql
+.PHONY: help up down logs ps build migrate revision verify test openapi import counts reembed probe psql
 
 help:
 	@echo "up       构建并启动全部服务"
@@ -14,6 +14,8 @@ help:
 	@echo "openapi  导出 OpenAPI 规范到 openapi.json"
 	@echo "import   导入交付包（SCOPE=core|all）"
 	@echo "counts   检查 PG/ES/Qdrant 计数一致性"
+	@echo "reembed  用云 embedding 重建 Qdrant 向量（SCOPE=core）"
+	@echo "probe    语义检索冒烟（Q=问题）"
 	@echo "psql     进入数据库"
 
 up:
@@ -53,6 +55,12 @@ import:
 
 counts:
 	$(COMPOSE) run --rm worker python -m app.jobs.check_counts --scope $(SCOPE)
+
+reembed:
+	$(COMPOSE) run --rm worker python -m app.jobs.reembed --scope $(SCOPE) $(if $(RECREATE),--recreate,)
+
+probe:
+	$(COMPOSE) run --rm worker python -m app.jobs.probe_search --query "$(Q)" --limit $(or $(K),5)
 
 psql:
 	$(COMPOSE) exec pg psql -U kb -d kb
