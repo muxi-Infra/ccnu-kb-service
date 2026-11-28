@@ -46,7 +46,7 @@ make logs
 | A | 仓库骨架、compose、PG/ES/Qdrant/MinIO、迁移、健康检查、OpenAPI | ✅ 完成 |
 | B | 导入交付包（PG 97,383 文档 + core 池 67,622 块 → ES/Qdrant） | ✅ 完成 |
 | C | 检索接口（ES BM25 + Qdrant 向量 → RRF 融合） | 🟡 实现完成，待评测 |
-| D | 记录读取 + 附件关系 | 待开始 |
+| D | 记录读取 + 附件/父通知/版本链 | ✅ 完成 |
 | E | 58 题评测基线（复用官方 eval-score 口径） | 待开始 |
 | F | 全量三池 / kb-map / 排序先验 / 增量 | 待开始 |
 
@@ -72,6 +72,16 @@ curl -s -XPOST localhost:8000/v1/search -H 'Content-Type: application/json' -d '
 make reembed SCOPE=core
 make probe Q="跨学院转专业怎么申请"
 ```
+
+## 记录读取
+
+```bash
+curl -s localhost:8000/v1/records/DOC-004049c93f0b2308
+```
+
+返回完整正文、附件清单（含 `record_id` / `parse_status`）、`relations.parent`、版本链
+`relations.series` 与出链。附件没有父通知时 `relations.orphan=true`，调用方降级展示。
+不可见或不存在的记录统一 404，避免泄露存在性。
 
 ## 数据导入
 

@@ -166,6 +166,59 @@
         }
       }
     },
+    "/v1/records/{doc_id}": {
+      "get": {
+        "tags": [
+          "records"
+        ],
+        "summary": "按 ID 读取完整记录",
+        "description": "返回完整正文、附件清单、父通知、版本链与出链。\n\n**可见性与搜索一致**：不可见、已隔离或不存在的记录统一返回 404，避免泄露存在性。\n\n**附件**：每个附件带 `record_id`（已入库时）与 `parse_status`；附件本身没有 `parent_doc_id` 时 `relations.orphan=true`，调用方应降级展示。",
+        "operationId": "read_record_v1_records__doc_id__get",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "tags": [
@@ -192,6 +245,80 @@
   },
   "components": {
     "schemas": {
+      "AttachmentInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "附件1.华中师范大学学生社团相关工作立项申报书.docx"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "采集/解析状态",
+            "examples": [
+              "可读"
+            ]
+          },
+          "has_text": {
+            "type": "boolean",
+            "title": "Has Text",
+            "description": "原件是否已解析出正文"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id",
+            "description": "附件对应的独立记录 ID（ATT-*）"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "附件记录标题"
+          },
+          "parse_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Status",
+            "examples": [
+              "可读"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "status",
+          "has_text"
+        ],
+        "title": "AttachmentInfo"
+      },
       "ComponentCheck": {
         "properties": {
           "ok": {
@@ -456,6 +583,295 @@
             "ok": true
           }
         ]
+      },
+      "RecordDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "title_raw": {
+            "type": "string",
+            "title": "Title Raw"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "description": "清洗后的完整正文（整份保存，不切块）"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "knowledge_pool": {
+            "type": "string",
+            "title": "Knowledge Pool"
+          },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type"
+          },
+          "doc_type_refined": {
+            "type": "string",
+            "title": "Doc Type Refined"
+          },
+          "authority_tier": {
+            "type": "integer",
+            "title": "Authority Tier"
+          },
+          "visibility": {
+            "type": "string",
+            "title": "Visibility"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "audience": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Audience"
+          },
+          "topic_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Topic Tags"
+          },
+          "key_facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Key Facts"
+          },
+          "parse_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Status"
+          },
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentInfo"
+            },
+            "type": "array",
+            "title": "Attachments"
+          },
+          "relations": {
+            "$ref": "#/components/schemas/RecordRelations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "title_raw",
+          "summary",
+          "content",
+          "url",
+          "published_date",
+          "knowledge_pool",
+          "doc_type",
+          "doc_type_refined",
+          "authority_tier",
+          "visibility",
+          "source",
+          "host",
+          "audience",
+          "topic_tags",
+          "key_facts",
+          "parse_status",
+          "content_hash",
+          "attachments",
+          "relations"
+        ],
+        "title": "RecordDetail",
+        "examples": [
+          {
+            "attachments": [
+              {
+                "has_text": true,
+                "name": "附件三：…民主推荐表.docx",
+                "parse_status": "可读",
+                "record_id": "ATT-ff07c6b1dfa15877ebe6",
+                "status": "可读",
+                "title": "…第四十二届学生会换届民主推荐表",
+                "url": "https://econ.ccnu.edu.cn/system/_content/download.jsp?..."
+              }
+            ],
+            "audience": [
+              "本科生"
+            ],
+            "authority_tier": 2,
+            "content": "（正文 1505 字）",
+            "content_hash": "…",
+            "doc_type": "notice",
+            "doc_type_refined": "notice",
+            "host": "econ.ccnu.edu.cn",
+            "id": "DOC-004049c93f0b2308",
+            "key_facts": [
+              "报名截止时间为2026年9月5日中午12:00"
+            ],
+            "knowledge_pool": "core",
+            "published_date": "2026-08-30",
+            "relations": {
+              "orphan": false,
+              "outbound": [],
+              "outbound_doc_ids": []
+            },
+            "source": "经济与工商管理学院",
+            "summary": "经济与工商管理学院面向2024级、2025级本科生开展第四十二届学生会换届选拔……",
+            "title": "华中师范大学经管学院第四十二届学生会换届工作通知（含报名表与细则）",
+            "title_raw": "关于组织开展华中师范大学经济与工商管理学院第四十二届学生会换届工作的通知",
+            "topic_tags": [
+              "学生会换届",
+              "组织选举",
+              "学生骨干",
+              "岗位招聘"
+            ],
+            "url": "https://econ.ccnu.edu.cn/info/1041/28229.htm",
+            "visibility": "public"
+          }
+        ]
+      },
+      "RecordRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "examples": [
+              "DOC-bbf46467532d59c7"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "关于开展2025-2026学年第二学期学生社团相关工作的通知"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date",
+            "examples": [
+              "2026-03-11"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "url"
+        ],
+        "title": "RecordRef"
+      },
+      "RecordRelations": {
+        "properties": {
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属父通知（附件记录才有）"
+          },
+          "orphan": {
+            "type": "boolean",
+            "title": "Orphan",
+            "description": "附件且没有 parent_doc_id 时为 true，调用方需降级展示",
+            "default": false
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "跨年版本链"
+          },
+          "latest_in_series_doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest In Series Doc Id",
+            "description": "版本链最新版指针（判断现行版用这个，不要用布尔标记）"
+          },
+          "outbound_doc_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outbound Doc Ids"
+          },
+          "outbound": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRef"
+            },
+            "type": "array",
+            "title": "Outbound"
+          }
+        },
+        "type": "object",
+        "title": "RecordRelations"
       },
       "SearchItem": {
         "properties": {
@@ -787,6 +1203,81 @@
           }
         ]
       },
+      "SeriesInfo": {
+        "properties": {
+          "series_id": {
+            "type": "string",
+            "title": "Series Id",
+            "examples": [
+              "SER-a7512ab905e6"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "examples": [
+              2
+            ]
+          },
+          "latest_doc_id": {
+            "type": "string",
+            "title": "Latest Doc Id",
+            "examples": [
+              "DOC-25aba9d9b7cd0f11"
+            ]
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesMember"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "series_id",
+          "size",
+          "latest_doc_id",
+          "members"
+        ],
+        "title": "SeriesInfo"
+      },
+      "SeriesMember": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "is_latest": {
+            "type": "boolean",
+            "title": "Is Latest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "published_date",
+          "is_latest"
+        ],
+        "title": "SeriesMember"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -837,6 +1328,10 @@
     {
       "name": "search",
       "description": "混合检索：BM25（ES + IK）与稠密向量（Qdrant）双路召回后融合。"
+    },
+    {
+      "name": "records",
+      "description": "按 ID 读取完整记录：正文、附件、父通知、版本链。"
     }
   ]
 }
