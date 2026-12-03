@@ -6,27 +6,20 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要部署的 tag（如 v0.2.0）"
+        description: "要部署的 tag（如 v0.2.1）"
         required: true
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/muxi-infra
-
 jobs:
-  build:
-    name: Build & Push
+  deploy:
+    name: Build, ship (SCP) & deploy
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,43 +30,16 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: Login to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build API image
+        run: |
+          docker build -f deploy/Dockerfile.api -t "ccnu-kb-api:${{ steps.meta.outputs.tag }}" .
 
-      - name: Build & push API
+      - name: Save API image
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          SHA="${{ steps.meta.outputs.sha }}"
-          IMG="$IMAGE_PREFIX/ccnu-kb-api"
-          docker build -f deploy/Dockerfile.api \
-            -t "$IMG:$TAG" -t "$IMG:sha-$SHA" -t "$IMG:latest" .
-          docker push "$IMG:$TAG"
-          docker push "$IMG:sha-$SHA"
-          docker push "$IMG:latest"
-
-      - name: Build & push Elasticsearch (+IK)
-        run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          SHA="${{ steps.meta.outputs.sha }}"
-          IMG="$IMAGE_PREFIX/ccnu-kb-es"
-          docker build -f deploy/Dockerfile.es -t "$IMG:$TAG" -t "$IMG:sha-$SHA" deploy
-          docker push "$IMG:$TAG"
-          docker push "$IMG:sha-$SHA"
-
-  deploy:
-    name: Deploy to production
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          docker save "ccnu-kb-api:$TAG" | gzip -1 > "ccnu-kb-api-$TAG.tar.gz"
+          ls -lh "ccnu-kb-api-$TAG.tar.gz"
 
       - name: Setup SSH
         run: |
@@ -83,16 +49,31 @@ jobs:
           printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Ship image over SCP
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          PORT="${DEPLOY_PORT:-22}"
+          DEST="/opt/ccnu-kb-service/.deploy/images"
+          ssh -p "$PORT" -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEST"
+          scp -P "$PORT" -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes \
+            "ccnu-kb-api-$TAG.tar.gz" "$DEPLOY_USER@$DEPLOY_HOST:$DEST/"
+
       - name: Deploy over SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           PORT="${DEPLOY_PORT:-22}"
           ssh -p "$PORT" -i ~/.ssh/id_ed25519 \
             -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "TAG='$TAG' IMAGE_PREFIX='$IMAGE_PREFIX' DEPLOY_DIR='${DEPLOY_DIR:-/opt/ccnu-kb-service}' bash -s" \
+            "TAG='$TAG' API_TAR='/opt/ccnu-kb-service/.deploy/images/ccnu-kb-api-$TAG.tar.gz' \
+             DEPLOY_DIR='${DEPLOY_DIR:-/opt/ccnu-kb-service}' bash -s" \
             < deploy/deploy.sh
