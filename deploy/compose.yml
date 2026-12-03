@@ -43,6 +43,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.es
+    image: ${ES_IMAGE:-ccnu-kb-es}
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -96,7 +97,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
-    image: ccnu-kb-api
+    image: ${API_IMAGE:-ccnu-kb-api}
     environment:
       <<: *app-env
     volumes:
@@ -126,7 +127,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
-    image: ccnu-kb-api
+    image: ${API_IMAGE:-ccnu-kb-api}
     environment:
       <<: *app-env
     volumes:

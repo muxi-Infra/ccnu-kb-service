@@ -152,6 +152,44 @@ qdrant points=67622
 
 > `docs/` 目录（验收记录等文档产物）已被 `.gitignore` 排除，不入库。
 
+## 部署（CD）
+
+**打 tag 即发布**：
+
+```bash
+git tag v0.2.1 && git push origin v0.2.1
+```
+
+流程：构建 API / ES 镜像并推送到 GHCR → SSH 到服务器 → 拉镜像 → `up -d` →
+轮询 `/v1/readyz`（90 秒）→ 失败自动回滚到上一个成功 tag。
+
+### GitHub 配置
+
+| 类型 | 名称 | 说明 |
+|---|---|---|
+| Secret | `DEPLOY_HOST` | 服务器地址 |
+| Secret | `DEPLOY_USER` | 登录用户（root） |
+| Secret | `DEPLOY_SSH_KEY` | 部署私钥全文（ed25519，无 passphrase） |
+| Secret | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan <host>` 的输出 |
+| Secret | `DEPLOY_PORT` | 可选，默认 22 |
+| 权限 | `packages: write` | workflow 已声明，用于推 GHCR |
+
+### 服务器首次准备
+
+```bash
+git clone https://github.com/muxi-Infra/ccnu-kb-service.git /opt/ccnu-kb-service
+cd /opt/ccnu-kb-service
+cp .env.example .env                       # 填真实配置；DATA_HOST_PATH 用绝对路径
+docker login ghcr.io -u <user> -p <PAT>    # 仅当 GHCR package 为 private
+```
+
+前置：Docker ≥ 24 + compose v2、`curl`、`flock`、磁盘 ≥ 60GB、数据包已就位。
+
+### 手动重发 / 回滚
+
+- 重发：Actions → **CD** → Run workflow，填 tag。
+- 回滚：用旧 tag 重跑 workflow（镜像按 tag 不可变，回滚即切镜像）。
+
 ## 配置
 
 见 `.env.example`。核心项：
