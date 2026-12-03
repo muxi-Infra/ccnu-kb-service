@@ -23,6 +23,7 @@ x-app-env: &app-env
 
 services:
   pg:
+    mem_limit: 384m
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-kb}
@@ -40,6 +41,7 @@ services:
       retries: 20
 
   es:
+    mem_limit: 768m
     build:
       context: .
       dockerfile: Dockerfile.es
@@ -48,6 +50,8 @@ services:
       discovery.type: single-node
       xpack.security.enabled: "false"
       xpack.security.http.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      bootstrap.memory_lock: "false"
       ES_JAVA_OPTS: "${ES_JAVA_OPTS:--Xms512m -Xmx512m}"
       TZ: Asia/Shanghai
     ulimits:
@@ -65,6 +69,7 @@ services:
       retries: 30
 
   qdrant:
+    mem_limit: 320m
     image: qdrant/qdrant:v1.12.4
     volumes:
       - qdrantdata:/qdrant/storage
@@ -77,6 +82,7 @@ services:
       retries: 20
 
   minio:
+    mem_limit: 192m
     # 官方 minio/minio 镜像已下架，改用 Bitnami 维护的 MinIO 2025.5.24 发行版。
     image: bitnamilegacy/minio:latest
     environment:
@@ -94,6 +100,7 @@ services:
       retries: 20
 
   api:
+    mem_limit: 320m
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -124,6 +131,7 @@ services:
       retries: 10
 
   worker:
+    mem_limit: 160m
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
