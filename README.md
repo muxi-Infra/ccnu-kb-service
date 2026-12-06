@@ -32,6 +32,8 @@ make verify                   # 校验交付包 SHA-256 与计数
 make logs
 ```
 
+完整的新人上手指南（数据获取、embedding 选择、导入模式、常见问题）见 **[LOCAL_DEV.md](LOCAL_DEV.md)**。
+
 ## 项目结构
 
 ```
